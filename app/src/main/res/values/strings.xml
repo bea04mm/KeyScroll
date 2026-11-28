@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KeyScroll</string>
+    <string name="tile_label">KeyScroll</string>
+    <string name="accessibility_service_label">KeyScroll Button Scroller</string>
+    <string name="accessibility_service_summary">Scroll with volume buttons or Bluetooth keys (cannot read screen content)</string>
+    <string name="accessibility_service_description">KeyScroll converts phone volume button presses or paired Bluetooth remote keys into swipe gestures so you can scroll hands-free. Window content retrieval is disabled and the app has no internet permission.</string>
+</resources>
