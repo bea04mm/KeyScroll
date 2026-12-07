@@ -8,7 +8,6 @@ import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import dev.local.keyscroll.data.KeyScrollStateProvider
 import dev.local.keyscroll.data.RemoteAppState
-import dev.local.keyscroll.model.CapturedKeyInfo
 import dev.local.keyscroll.model.LearningTarget
 import dev.local.keyscroll.model.ScrollConfig
 import dev.local.keyscroll.model.ScrollPreset
@@ -43,11 +42,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isBatteryUnrestricted = MutableStateFlow(true)
     val isBatteryUnrestricted: StateFlow<Boolean> = _isBatteryUnrestricted.asStateFlow()
 
+    private val _isTouchExplorationActive = MutableStateFlow(false)
+    val isTouchExplorationActive: StateFlow<Boolean> = _isTouchExplorationActive.asStateFlow()
+
     private val _learningTarget = MutableStateFlow(LearningTarget.NONE)
     val learningTarget: StateFlow<LearningTarget> = _learningTarget.asStateFlow()
-
-    private val _lastCapturedKey = MutableStateFlow<CapturedKeyInfo?>(null)
-    val lastCapturedKey: StateFlow<CapturedKeyInfo?> = _lastCapturedKey.asStateFlow()
 
     private val stateObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -121,6 +120,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun setInterceptExternalTouch(enabled: Boolean) {
+        dispatchCall(
+            KeyScrollStateProvider.METHOD_SET_INTERCEPT_TOUCH,
+            extras = Bundle().apply { putBoolean(KeyScrollStateProvider.EXTRA_BOOL_VALUE, enabled) }
+        )
+    }
+
     fun startLearning(target: LearningTarget) {
         dispatchCall(KeyScrollStateProvider.METHOD_START_LEARNING, arg = target.name)
     }
@@ -129,13 +135,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dispatchCall(KeyScrollStateProvider.METHOD_CANCEL_LEARNING)
     }
 
-    fun completeLearningKey(keyCode: Int, deviceName: String?, isExternal: Boolean) {
+    fun completeLearningKey(keyCode: Int) {
         dispatchCall(
             KeyScrollStateProvider.METHOD_COMPLETE_LEARNING,
             extras = Bundle().apply {
                 putInt(KeyScrollStateProvider.EXTRA_KEY_CODE, keyCode)
-                putString(KeyScrollStateProvider.EXTRA_DEVICE_NAME, deviceName)
-                putBoolean(KeyScrollStateProvider.EXTRA_IS_EXTERNAL, isExternal)
             }
         )
     }
@@ -168,7 +172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isAccessibilityEnabledInSettings.value = state.isEnabledInSettings
         _isQuickTileAdded.value = state.isQuickTileAdded
         _isBatteryUnrestricted.value = state.isBatteryUnrestricted
+        _isTouchExplorationActive.value = state.isTouchExplorationActive
         _learningTarget.value = state.learningTarget
-        _lastCapturedKey.value = state.lastCapturedKey
     }
 }

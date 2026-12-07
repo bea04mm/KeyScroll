@@ -67,7 +67,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.local.keyscroll.R
 import dev.local.keyscroll.domain.KeyEventMapper
 import dev.local.keyscroll.model.AndroidKeyCodes
-import dev.local.keyscroll.model.CapturedKeyInfo
 import dev.local.keyscroll.model.LearningTarget
 import dev.local.keyscroll.model.ScrollConfig
 import dev.local.keyscroll.model.ScrollPreset
@@ -81,10 +80,10 @@ data class KeyScrollUiState(
     val isEnabledInSettings: Boolean = isServiceActive,
     val isQuickTileAdded: Boolean = false,
     val isBatteryUnrestricted: Boolean = true,
+    val isTouchExplorationActive: Boolean = false,
     val isXiaomiDevice: Boolean = isRunningOnXiaomi(),
     val config: ScrollConfig,
     val learningTarget: LearningTarget = LearningTarget.NONE,
-    val lastCapturedKey: CapturedKeyInfo? = null,
     val customDownKeyLabel: String = "Default",
     val customUpKeyLabel: String = "Default"
 )
@@ -103,6 +102,7 @@ data class KeyScrollActions(
     val onInvertButtonsChange: (Boolean) -> Unit = {},
     val onHoldToRepeatChange: (Boolean) -> Unit = {},
     val onPhoneVolumeButtonsChange: (Boolean) -> Unit = {},
+    val onInterceptExternalTouchChange: (Boolean) -> Unit = {},
     val onStartLearning: (LearningTarget) -> Unit = {},
     val onCancelLearning: () -> Unit = {},
     val onClearCustomDown: () -> Unit = {},
@@ -124,18 +124,18 @@ fun MainScreen(
     val serviceBound by viewModel.isServiceBound.collectAsStateWithLifecycle()
     val settingsEnabled by viewModel.isAccessibilityEnabledInSettings.collectAsStateWithLifecycle()
     val learningTarget by viewModel.learningTarget.collectAsStateWithLifecycle()
-    val lastCapturedKey by viewModel.lastCapturedKey.collectAsStateWithLifecycle()
     val isQuickTileAdded by viewModel.isQuickTileAdded.collectAsStateWithLifecycle()
     val isBatteryUnrestricted by viewModel.isBatteryUnrestricted.collectAsStateWithLifecycle()
+    val isTouchExplorationActive by viewModel.isTouchExplorationActive.collectAsStateWithLifecycle()
 
     val uiState = KeyScrollUiState(
         isServiceActive = serviceConnected || serviceBound,
         isEnabledInSettings = settingsEnabled,
         isQuickTileAdded = isQuickTileAdded,
         isBatteryUnrestricted = isBatteryUnrestricted,
+        isTouchExplorationActive = isTouchExplorationActive,
         config = config,
         learningTarget = learningTarget,
-        lastCapturedKey = lastCapturedKey,
         customDownKeyLabel = if (config.customDownKeyCode == AndroidKeyCodes.NO_KEY) {
             "Default"
         } else {
@@ -162,6 +162,7 @@ fun MainScreen(
             onInvertButtonsChange = viewModel::setInvertButtons,
             onHoldToRepeatChange = viewModel::setHoldToRepeat,
             onPhoneVolumeButtonsChange = viewModel::setPhoneVolumeButtonsEnabled,
+            onInterceptExternalTouchChange = viewModel::setInterceptExternalTouch,
             onStartLearning = viewModel::startLearning,
             onCancelLearning = viewModel::cancelLearning,
             onClearCustomDown = viewModel::clearCustomDownKey,
@@ -222,11 +223,14 @@ fun MainScreenContent(
 
             ButtonsAndBluetoothCard(
                 config = state.config,
+                isServiceActive = state.isServiceActive,
+                isTouchExplorationActive = state.isTouchExplorationActive,
                 learningTarget = state.learningTarget,
-                lastCapturedKey = state.lastCapturedKey,
                 customDownKeyLabel = state.customDownKeyLabel,
                 customUpKeyLabel = state.customUpKeyLabel,
                 onPhoneVolumeButtonsChange = actions.onPhoneVolumeButtonsChange,
+                onInterceptExternalTouchChange = actions.onInterceptExternalTouchChange,
+                onOpenAccessibilitySettings = actions.onOpenAccessibilitySettings,
                 onStartLearning = actions.onStartLearning,
                 onCancelLearning = actions.onCancelLearning,
                 onClearCustomDown = actions.onClearCustomDown,
@@ -658,11 +662,14 @@ private fun ScrollStyleCard(
 @Composable
 private fun ButtonsAndBluetoothCard(
     config: ScrollConfig,
+    isServiceActive: Boolean,
+    isTouchExplorationActive: Boolean,
     learningTarget: LearningTarget,
-    lastCapturedKey: CapturedKeyInfo?,
     customDownKeyLabel: String,
     customUpKeyLabel: String,
     onPhoneVolumeButtonsChange: (Boolean) -> Unit,
+    onInterceptExternalTouchChange: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onStartLearning: (LearningTarget) -> Unit,
     onCancelLearning: () -> Unit,
     onClearCustomDown: () -> Unit,
@@ -681,6 +688,44 @@ private fun ButtonsAndBluetoothCard(
             onCheckedChange = onPhoneVolumeButtonsChange
         )
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SwitchRow(
+                title = "Touch-Swipe Bluetooth Ring",
+                subtitle = "Intercepts 1-tap swipes from rings like ATG-SJL at Reading & Reels speeds while keeping clicks intact",
+                checked = config.interceptExternalTouch,
+                onCheckedChange = onInterceptExternalTouchChange
+            )
+
+            if (isServiceActive &&
+                config.isScrollingEnabled &&
+                config.interceptExternalTouch &&
+                !isTouchExplorationActive
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Toggle KeyScroll OFF then ON once in Accessibility Settings so Android grants touch-ring permission.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onOpenAccessibilitySettings) {
+                            Text("Fix")
+                        }
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         Text(
@@ -689,7 +734,11 @@ private fun ButtonsAndBluetoothCard(
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "Bluetooth clickers and shutters work automatically once paired. Want to assign a specific button?",
+            text = if (config.interceptExternalTouch) {
+                "Optional: tap Set on Scroll Up Button and hold (~1s) the ring so a full hold scrolls Up."
+            } else {
+                "Bluetooth clickers and shutters work automatically once paired. Want to assign a specific button?"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -718,7 +767,7 @@ private fun ButtonsAndBluetoothCard(
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                         Text(
-                            text = "Waiting for Bluetooth or phone button press",
+                            text = "Waiting for Bluetooth remote or ring button press",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                         )
@@ -730,15 +779,17 @@ private fun ButtonsAndBluetoothCard(
             }
         }
 
-        CustomKeyRow(
-            label = "Scroll Down Button",
-            icon = Icons.Rounded.KeyboardArrowDown,
-            keyCode = config.customDownKeyCode,
-            keyLabel = customDownKeyLabel,
-            isLearning = learningTarget == LearningTarget.SCROLL_DOWN,
-            onLearn = { onStartLearning(LearningTarget.SCROLL_DOWN) },
-            onClear = onClearCustomDown
-        )
+        if (!config.interceptExternalTouch || config.customDownKeyCode != AndroidKeyCodes.NO_KEY) {
+            CustomKeyRow(
+                label = "Scroll Down Button",
+                icon = Icons.Rounded.KeyboardArrowDown,
+                keyCode = config.customDownKeyCode,
+                keyLabel = customDownKeyLabel,
+                isLearning = learningTarget == LearningTarget.SCROLL_DOWN,
+                onLearn = { onStartLearning(LearningTarget.SCROLL_DOWN) },
+                onClear = onClearCustomDown
+            )
+        }
 
         CustomKeyRow(
             label = "Scroll Up Button",
@@ -749,15 +800,6 @@ private fun ButtonsAndBluetoothCard(
             onLearn = { onStartLearning(LearningTarget.SCROLL_UP) },
             onClear = onClearCustomUp
         )
-
-        if (lastCapturedKey != null) {
-            val deviceSuffix = lastCapturedKey.deviceName?.let { " ($it)" }.orEmpty()
-            Text(
-                text = "Saved: ${lastCapturedKey.label}$deviceSuffix",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
     }
 }
 

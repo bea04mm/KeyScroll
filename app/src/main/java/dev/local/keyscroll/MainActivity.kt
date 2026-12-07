@@ -19,7 +19,6 @@ import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import dev.local.keyscroll.domain.KeyEventMapper
 import dev.local.keyscroll.model.LearningTarget
 import dev.local.keyscroll.service.ScrollTileService
 import dev.local.keyscroll.ui.MainScreen
@@ -84,12 +83,7 @@ class MainActivity : ComponentActivity() {
                     return@runCatching super.dispatchKeyEvent(event)
                 }
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    val snapshot = KeyEventMapper.toSnapshot(event)
-                    viewModel.completeLearningKey(
-                        keyCode = snapshot.keyCode,
-                        deviceName = snapshot.deviceName,
-                        isExternal = snapshot.isExternalDevice
-                    )
+                    viewModel.completeLearningKey(event.keyCode)
                 }
                 return@runCatching true
             }
