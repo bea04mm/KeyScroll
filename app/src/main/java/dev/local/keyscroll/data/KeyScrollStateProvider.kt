@@ -9,9 +9,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.service.quicksettings.TileService
+import android.view.accessibility.AccessibilityManager
 import androidx.core.net.toUri
 import dev.local.keyscroll.model.AndroidKeyCodes
-import dev.local.keyscroll.model.CapturedKeyInfo
 import dev.local.keyscroll.model.LearningTarget
 import dev.local.keyscroll.model.ScrollConfig
 import dev.local.keyscroll.model.ScrollPreset
@@ -27,8 +27,8 @@ data class RemoteAppState(
     val isEnabledInSettings: Boolean = false,
     val isQuickTileAdded: Boolean = false,
     val isBatteryUnrestricted: Boolean = true,
-    val learningTarget: LearningTarget = LearningTarget.NONE,
-    val lastCapturedKey: CapturedKeyInfo? = null
+    val isTouchExplorationActive: Boolean = false,
+    val learningTarget: LearningTarget = LearningTarget.NONE
 )
 
 /**
@@ -106,6 +106,13 @@ class KeyScrollStateProvider : ContentProvider() {
                 }
             }
 
+            METHOD_SET_INTERCEPT_TOUCH -> {
+                val enabled = extras?.getBoolean(EXTRA_BOOL_VALUE, false) ?: false
+                ScrollerRepository.updateConfig(ctx) {
+                    it.copy(interceptExternalTouch = enabled)
+                }
+            }
+
             METHOD_START_LEARNING -> {
                 val target = arg?.let { name ->
                     LearningTarget.entries.firstOrNull { it.name == name }
@@ -121,9 +128,7 @@ class KeyScrollStateProvider : ContentProvider() {
                 val keyCode = extras?.getInt(EXTRA_KEY_CODE, AndroidKeyCodes.NO_KEY)
                     ?: AndroidKeyCodes.NO_KEY
                 if (keyCode != AndroidKeyCodes.NO_KEY) {
-                    val deviceName = extras?.getString(EXTRA_DEVICE_NAME)
-                    val isExternal = extras?.getBoolean(EXTRA_IS_EXTERNAL, false) ?: false
-                    ScrollerRepository.completeLearningKey(ctx, keyCode, deviceName, isExternal)
+                    ScrollerRepository.completeLearningKey(ctx, keyCode)
                 }
             }
 
@@ -155,7 +160,10 @@ class KeyScrollStateProvider : ContentProvider() {
             val pm = ctx.getSystemService(PowerManager::class.java)
             pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
         }.getOrDefault(true)
-        val captured = ScrollerRepository.lastCapturedKey.value
+        val touchExplorationActive = runCatching {
+            val am = ctx.getSystemService(AccessibilityManager::class.java)
+            am?.isTouchExplorationEnabled ?: false
+        }.getOrDefault(false)
 
         return Bundle().apply {
             putBoolean(KEY_SCROLLING_ENABLED, cfg.isScrollingEnabled)
@@ -165,6 +173,7 @@ class KeyScrollStateProvider : ContentProvider() {
             putBoolean(KEY_INVERT_BUTTONS, cfg.invertButtons)
             putBoolean(KEY_HOLD_TO_REPEAT, cfg.holdToRepeat)
             putString(KEY_TRIGGER_SOURCE, cfg.triggerSource.name)
+            putBoolean(KEY_INTERCEPT_EXTERNAL_TOUCH, cfg.interceptExternalTouch)
             putInt(KEY_CUSTOM_DOWN, cfg.customDownKeyCode)
             putInt(KEY_CUSTOM_UP, cfg.customUpKeyCode)
 
@@ -173,14 +182,8 @@ class KeyScrollStateProvider : ContentProvider() {
             putBoolean(KEY_ENABLED_IN_SETTINGS, enabled)
             putBoolean(KEY_QUICK_TILE_ADDED, ScrollerRepository.isQuickTileAdded.value)
             putBoolean(KEY_BATTERY_UNRESTRICTED, batteryOk)
+            putBoolean(KEY_TOUCH_EXPLORATION_ACTIVE, touchExplorationActive)
             putString(KEY_LEARNING_TARGET, ScrollerRepository.learningTarget.value.name)
-
-            if (captured != null) {
-                putInt(KEY_CAPTURED_CODE, captured.keyCode)
-                putString(KEY_CAPTURED_LABEL, captured.label)
-                putString(KEY_CAPTURED_DEVICE, captured.deviceName)
-                putBoolean(KEY_CAPTURED_EXTERNAL, captured.isExternal)
-            }
         }
     }
 
@@ -214,6 +217,7 @@ class KeyScrollStateProvider : ContentProvider() {
         const val METHOD_SET_INVERT = "set_invert"
         const val METHOD_SET_HOLD_REPEAT = "set_hold_repeat"
         const val METHOD_SET_PHONE_VOLUME = "set_phone_volume"
+        const val METHOD_SET_INTERCEPT_TOUCH = "set_intercept_touch"
         const val METHOD_START_LEARNING = "start_learning"
         const val METHOD_CANCEL_LEARNING = "cancel_learning"
         const val METHOD_COMPLETE_LEARNING = "complete_learning"
@@ -224,8 +228,6 @@ class KeyScrollStateProvider : ContentProvider() {
         const val EXTRA_INT_VALUE = "int_value"
         const val EXTRA_BOOL_VALUE = "bool_value"
         const val EXTRA_KEY_CODE = "key_code"
-        const val EXTRA_DEVICE_NAME = "device_name"
-        const val EXTRA_IS_EXTERNAL = "is_external"
 
         private const val KEY_SCROLLING_ENABLED = "scrolling_enabled"
         private const val KEY_PRESET = "preset"
@@ -234,6 +236,7 @@ class KeyScrollStateProvider : ContentProvider() {
         private const val KEY_INVERT_BUTTONS = "invert_buttons"
         private const val KEY_HOLD_TO_REPEAT = "hold_to_repeat"
         private const val KEY_TRIGGER_SOURCE = "trigger_source"
+        private const val KEY_INTERCEPT_EXTERNAL_TOUCH = "intercept_external_touch"
         private const val KEY_CUSTOM_DOWN = "custom_down"
         private const val KEY_CUSTOM_UP = "custom_up"
 
@@ -242,12 +245,8 @@ class KeyScrollStateProvider : ContentProvider() {
         private const val KEY_ENABLED_IN_SETTINGS = "enabled_in_settings"
         private const val KEY_QUICK_TILE_ADDED = "quick_tile_added"
         private const val KEY_BATTERY_UNRESTRICTED = "battery_unrestricted"
+        private const val KEY_TOUCH_EXPLORATION_ACTIVE = "touch_exploration_active"
         private const val KEY_LEARNING_TARGET = "learning_target"
-
-        private const val KEY_CAPTURED_CODE = "captured_code"
-        private const val KEY_CAPTURED_LABEL = "captured_label"
-        private const val KEY_CAPTURED_DEVICE = "captured_device"
-        private const val KEY_CAPTURED_EXTERNAL = "captured_external"
 
         /** Broadcasts state changes to active [android.database.ContentObserver] listeners in `:ui`. */
         fun notifyStateChanged(context: Context) {
@@ -281,17 +280,6 @@ class KeyScrollStateProvider : ContentProvider() {
             val target = LearningTarget.entries.firstOrNull { it.name == targetName }
                 ?: LearningTarget.NONE
 
-            val captured = if (bundle.containsKey(KEY_CAPTURED_CODE)) {
-                CapturedKeyInfo(
-                    keyCode = bundle.getInt(KEY_CAPTURED_CODE, AndroidKeyCodes.NO_KEY),
-                    label = bundle.getString(KEY_CAPTURED_LABEL, ""),
-                    deviceName = bundle.getString(KEY_CAPTURED_DEVICE),
-                    isExternal = bundle.getBoolean(KEY_CAPTURED_EXTERNAL, false)
-                )
-            } else {
-                null
-            }
-
             val config = ScrollConfig(
                 isScrollingEnabled = bundle.getBoolean(KEY_SCROLLING_ENABLED, true),
                 preset = preset,
@@ -300,6 +288,7 @@ class KeyScrollStateProvider : ContentProvider() {
                 invertButtons = bundle.getBoolean(KEY_INVERT_BUTTONS, false),
                 holdToRepeat = bundle.getBoolean(KEY_HOLD_TO_REPEAT, false),
                 triggerSource = source,
+                interceptExternalTouch = bundle.getBoolean(KEY_INTERCEPT_EXTERNAL_TOUCH, false),
                 customDownKeyCode = bundle.getInt(KEY_CUSTOM_DOWN, AndroidKeyCodes.NO_KEY),
                 customUpKeyCode = bundle.getInt(KEY_CUSTOM_UP, AndroidKeyCodes.NO_KEY)
             )
@@ -311,8 +300,8 @@ class KeyScrollStateProvider : ContentProvider() {
                 isEnabledInSettings = bundle.getBoolean(KEY_ENABLED_IN_SETTINGS, false),
                 isQuickTileAdded = bundle.getBoolean(KEY_QUICK_TILE_ADDED, false),
                 isBatteryUnrestricted = bundle.getBoolean(KEY_BATTERY_UNRESTRICTED, true),
-                learningTarget = target,
-                lastCapturedKey = captured
+                isTouchExplorationActive = bundle.getBoolean(KEY_TOUCH_EXPLORATION_ACTIVE, false),
+                learningTarget = target
             )
         }
     }

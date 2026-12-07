@@ -3,28 +3,40 @@ package dev.local.keyscroll.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.TouchInteractionController
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import android.text.TextUtils
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import dev.local.keyscroll.data.ScrollerRepository
 import dev.local.keyscroll.domain.GestureCalculator
 import dev.local.keyscroll.domain.KeyActionResolver
 import dev.local.keyscroll.domain.KeyEventMapper
+import dev.local.keyscroll.model.DisplayRotations
+import dev.local.keyscroll.model.ExternalTouchDecision
 import dev.local.keyscroll.model.KeyDecision
 import dev.local.keyscroll.model.LearningTarget
+import dev.local.keyscroll.model.ScrollConfig
 import dev.local.keyscroll.model.ScrollDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,33 +96,46 @@ object AccessibilityStatusHelper {
 }
 
 /**
- * Accessibility service that listens strictly for hardware/Bluetooth keys (`canRetrieveWindowContent="false"`)
- * and injects synthetic swipe gestures while keeping [KeepAliveForegroundService] active.
+ * Accessibility service with `canRetrieveWindowContent="false"` that intercepts hardware/Bluetooth
+ * key events (and external Touch-Swipe ring motions on Android 13+ when enabled), dispatches
+ * synthetic scroll/tap gestures, and keeps [KeepAliveForegroundService] active.
  */
 class KeyScrollAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val isGestureRunning = AtomicBoolean(false)
     private val consumedDownKeys = mutableSetOf<Int>()
     private var gestureStartedAtMs = 0L
     private var configObserveJob: Job? = null
+    private val externalTouchBridge: ExternalTouchBridge? by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ExternalTouchBridge()
+        } else {
+            null
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         runCatching {
-            ScrollerRepository.ensureInitialized(this)
+            val initialConfig = ScrollerRepository.ensureInitialized(this)
             ScrollerRepository.setServiceConnected(this, true)
             KeepAliveForegroundService.start(this)
+            syncExternalTouchBridge(initialConfig)
 
             configObserveJob?.cancel()
             configObserveJob = serviceScope.launch {
                 ScrollerRepository.config
                     .drop(1)
-                    .collectLatest {
+                    .collectLatest { updatedConfig ->
+                        syncExternalTouchBridge(updatedConfig)
                         refreshQuickSettingsTile()
                     }
             }
             refreshQuickSettingsTile()
+        }.onFailure { error ->
+            Log.w(TAG, "onServiceConnected failed", error)
         }
     }
 
@@ -121,10 +146,15 @@ class KeyScrollAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         isGestureRunning.set(false)
         consumedDownKeys.clear()
+        mainHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         KeepAliveForegroundService.stop(this)
+        mainHandler.removeCallbacksAndMessages(null)
+        disableExternalTouchBridge()
+        configObserveJob?.cancel()
+        configObserveJob = null
         ScrollerRepository.setServiceConnected(this, false)
         isGestureRunning.set(false)
         consumedDownKeys.clear()
@@ -134,6 +164,8 @@ class KeyScrollAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         KeepAliveForegroundService.stop(this)
+        mainHandler.removeCallbacksAndMessages(null)
+        disableExternalTouchBridge()
         configObserveJob?.cancel()
         ScrollerRepository.setServiceConnected(this, false)
         serviceScope.cancel()
@@ -154,10 +186,8 @@ class KeyScrollAccessibilityService : AccessibilityService() {
         val config = ScrollerRepository.config.value
         val isLearningMode = ScrollerRepository.learningTarget.value != LearningTarget.NONE
 
-        val keyguardManager = getSystemService(KeyguardManager::class.java)
-        val isLocked = keyguardManager?.isKeyguardLocked == true
-        val powerManager = getSystemService(PowerManager::class.java)
-        val isInteractive = powerManager?.isInteractive != false
+        val isLocked = isKeyguardLockedNow()
+        val isInteractive = isScreenInteractiveNow()
 
         val snapshot = KeyEventMapper.toSnapshot(event)
 
@@ -205,9 +235,7 @@ class KeyScrollAccessibilityService : AccessibilityService() {
                 consumedDownKeys.add(event.keyCode)
                 ScrollerRepository.completeLearningKey(
                     context = this,
-                    keyCode = decision.keyCode,
-                    deviceName = decision.deviceName,
-                    isExternal = decision.isExternal
+                    keyCode = decision.keyCode
                 )
                 true
             }
@@ -269,14 +297,29 @@ class KeyScrollAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun performTapGesture(x: Float, y: Float) {
+        runCatching {
+            val (widthPx, heightPx) = currentScreenSize()
+            val safeX = x.coerceIn(0f, (widthPx - 1).coerceAtLeast(0).toFloat())
+            val safeY = y.coerceIn(0f, (heightPx - 1).coerceAtLeast(0).toFloat())
+            val path = Path().apply { moveTo(safeX, safeY) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 20L))
+                .build()
+            dispatchGesture(gesture, null, null)
+        }
+    }
+
+    private fun defaultDisplay(): Display? =
+        getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+
     /**
      * Reads physical display dimensions without invoking WindowManager.currentWindowMetrics
      * directly on a non-visual Service context (which throws on Android 11+ / OEM ROMs).
      */
     private fun currentScreenSize(): Pair<Int, Int> {
         runCatching {
-            val displayManager = getSystemService(DisplayManager::class.java)
-            val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+            val display = defaultDisplay()
             if (display != null) {
                 val metrics = DisplayMetrics()
                 @Suppress("DEPRECATION")
@@ -291,6 +334,32 @@ class KeyScrollAccessibilityService : AccessibilityService() {
         return fallback.widthPixels.coerceAtLeast(100) to fallback.heightPixels.coerceAtLeast(100)
     }
 
+    private fun currentDisplayRotationDegrees(): Int =
+        runCatching {
+            when (defaultDisplay()?.rotation) {
+                Surface.ROTATION_90 -> DisplayRotations.ROTATION_90
+                Surface.ROTATION_180 -> DisplayRotations.ROTATION_180
+                Surface.ROTATION_270 -> DisplayRotations.ROTATION_270
+                else -> DisplayRotations.ROTATION_0
+            }
+        }.getOrDefault(DisplayRotations.ROTATION_0)
+
+    private fun isKeyguardLockedNow(): Boolean =
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    private fun isScreenInteractiveNow(): Boolean =
+        getSystemService(PowerManager::class.java)?.isInteractive != false
+
+    private fun syncExternalTouchBridge(config: ScrollConfig) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        externalTouchBridge?.sync(shouldIntercept = config.isScrollingEnabled && config.interceptExternalTouch)
+    }
+
+    private fun disableExternalTouchBridge() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        externalTouchBridge?.sync(shouldIntercept = false)
+    }
+
     private fun refreshQuickSettingsTile() {
         runCatching {
             TileService.requestListeningState(
@@ -298,5 +367,174 @@ class KeyScrollAccessibilityService : AccessibilityService() {
                 ComponentName(this, ScrollTileService::class.java)
             )
         }
+    }
+
+    /**
+     * Dynamically toggles TouchInteractionController only when Touch-Swipe Ring mode is active
+     * and scrolling is ON, delegating phone finger touches while converting external ring swipes
+     * into Reading/Reels swipes and replaying stationary ring taps as screen clicks.
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private inner class ExternalTouchBridge {
+        private var controller: TouchInteractionController? = null
+        private var isRegistered = false
+        private var externalTouchSequenceActive = false
+        private var delegatingRequestedForSequence = false
+        private var externalTouchStartX = 0f
+        private var externalTouchLastX = 0f
+        private var externalTouchStartY = 0f
+        private var externalTouchLastY = 0f
+
+        private val callback = object : TouchInteractionController.Callback {
+            override fun onMotionEvent(event: MotionEvent) {
+                val ctrl = controller ?: return
+                val isExternal = event.device?.isExternal == true
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        delegatingRequestedForSequence = false
+                        if (isExternal) {
+                            val canIntercept = KeyActionResolver.canInterceptExternalTouch(
+                                config = ScrollerRepository.config.value,
+                                isKeyguardLocked = isKeyguardLockedNow(),
+                                isScreenInteractive = isScreenInteractiveNow()
+                            )
+                            if (canIntercept) {
+                                externalTouchSequenceActive = true
+                                externalTouchStartX = event.x
+                                externalTouchLastX = event.x
+                                externalTouchStartY = event.y
+                                externalTouchLastY = event.y
+                                // Hold external touch so ring swipes don't reach the app underneath.
+                                return
+                            }
+                        }
+                        externalTouchSequenceActive = false
+                        requestDelegatingSafely(ctrl)
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        if (externalTouchSequenceActive && isExternal) {
+                            externalTouchLastX = event.x
+                            externalTouchLastY = event.y
+                        } else if (!externalTouchSequenceActive) {
+                            requestDelegatingSafely(ctrl)
+                        }
+                    }
+
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (!externalTouchSequenceActive) {
+                            requestDelegatingSafely(ctrl)
+                        }
+                    }
+
+                    MotionEvent.ACTION_UP -> {
+                        delegatingRequestedForSequence = false
+                        if (externalTouchSequenceActive && isExternal) {
+                            val deltaX = maxSignedDelta(event.x, externalTouchStartX, externalTouchLastX)
+                            val deltaY = maxSignedDelta(event.y, externalTouchStartY, externalTouchLastY)
+                            val tapX = event.x
+                            val tapY = event.y
+                            externalTouchSequenceActive = false
+
+                            when (
+                                val decision = KeyActionResolver.resolveExternalTouch(
+                                    deltaX = deltaX,
+                                    deltaY = deltaY,
+                                    config = ScrollerRepository.config.value,
+                                    isKeyguardLocked = isKeyguardLockedNow(),
+                                    isScreenInteractive = isScreenInteractiveNow(),
+                                    displayRotationDegrees = currentDisplayRotationDegrees()
+                                )
+                            ) {
+                                is ExternalTouchDecision.PerformScroll -> {
+                                    // Wait briefly for TouchInteractionController to settle to STATE_CLEAR.
+                                    mainHandler.postDelayed({ performScrollGesture(decision.direction) }, 25L)
+                                }
+
+                                ExternalTouchDecision.ReplayTapClick -> {
+                                    mainHandler.postDelayed({ performTapGesture(tapX, tapY) }, 10L)
+                                }
+
+                                ExternalTouchDecision.Ignore -> Unit
+                            }
+                        } else {
+                            externalTouchSequenceActive = false
+                        }
+                    }
+
+                    MotionEvent.ACTION_CANCEL -> {
+                        externalTouchSequenceActive = false
+                        delegatingRequestedForSequence = false
+                    }
+                }
+            }
+
+            override fun onStateChanged(state: Int) {
+                if (state == TouchInteractionController.STATE_CLEAR) {
+                    externalTouchSequenceActive = false
+                    delegatingRequestedForSequence = false
+                }
+            }
+        }
+
+        private fun maxSignedDelta(current: Float, start: Float, last: Float): Float {
+            val currentDelta = current - start
+            val lastDelta = last - start
+            return if (abs(currentDelta) >= abs(lastDelta)) currentDelta else lastDelta
+        }
+
+        private fun requestDelegatingSafely(ctrl: TouchInteractionController) {
+            if (delegatingRequestedForSequence) return
+            val state = ctrl.state
+            if (state != TouchInteractionController.STATE_DELEGATING &&
+                state != TouchInteractionController.STATE_TOUCH_EXPLORING
+            ) {
+                delegatingRequestedForSequence = true
+                runCatching { ctrl.requestDelegating() }
+                    .onFailure { delegatingRequestedForSequence = false }
+            }
+        }
+
+        fun sync(shouldIntercept: Boolean) {
+            runCatching {
+                val touchFlags =
+                    AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE or
+                        AccessibilityServiceInfo.FLAG_SEND_MOTION_EVENTS
+                val info = serviceInfo
+                if (info != null) {
+                    val targetFlags = if (shouldIntercept) {
+                        info.flags or touchFlags
+                    } else {
+                        info.flags and touchFlags.inv()
+                    }
+                    if (info.flags != targetFlags) {
+                        info.flags = targetFlags
+                        serviceInfo = info
+                    }
+                }
+
+                if (shouldIntercept && !isRegistered) {
+                    val ctrl = getTouchInteractionController(Display.DEFAULT_DISPLAY)
+                    controller = ctrl
+                    ctrl.registerCallback(
+                        ContextCompat.getMainExecutor(this@KeyScrollAccessibilityService),
+                        callback
+                    )
+                    isRegistered = true
+                } else if (!shouldIntercept && isRegistered) {
+                    externalTouchSequenceActive = false
+                    delegatingRequestedForSequence = false
+                    controller?.unregisterCallback(callback)
+                    controller = null
+                    isRegistered = false
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "ExternalTouchBridge.sync failed", error)
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "KeyScrollService"
     }
 }
