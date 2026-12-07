@@ -11,7 +11,8 @@ A lightweight, offline Android app built with **Kotlin** and **Jetpack Compose**
 - **Volume Buttons & Bluetooth Remotes**:
   - Works with your phone's volume keys (can be turned off when you only want an external Bluetooth remote to scroll).
   - Supports standard Bluetooth remote/media keys (`Volume Up/Down`, `Page Up/Down`, `Media Next/Previous`, and external `D-Pad`).
-  - **Custom Button Mapper**: Tap **Set** for Scroll Down or Scroll Up and press any button on your paired Bluetooth clicker or shutter to bind it directly.
+  - **Touch-Swipe Bluetooth Ring (Android 13+)**: Optional toggle to intercept 1-tap touch swipes from Bluetooth rings (such as `ATG-SJL`) so they scroll **Down** at your **Reels** or **Reading** speed while preserving stationary clicks (such as double-tap). Pair with **Scroll Up Button** (hold the ring ~1s while learning) to map long holds to **Scroll Up** without affecting your phone's physical Volume buttons.
+  - **Custom Button Mapper**: Tap **Set** for **Scroll Up Button** (or **Scroll Down Button** for button-only clickers/shutters) and press a button on your paired Bluetooth remote to bind it for external devices only.
 - **1-Tap Quick Settings Toggle & Background Stability**:
   - Includes a Quick Settings tile (`KeyScroll`) to pause or resume scrolling from anywhere (long-press the tile to open KeyScroll settings; **Add Tile** hides automatically once pinned).
   - Isolates `MainActivity` in `:ui` with `excludeFromRecents="true"`, syncs via `KeyScrollStateProvider`, and runs a silent keep-alive foreground service (`KeepAliveForegroundService`) while Accessibility is connected so clearing Recent Apps does not stop the service or Quick Settings tile.
@@ -22,7 +23,7 @@ A lightweight, offline Android app built with **Kotlin** and **Jetpack Compose**
 KeyScroll is designed to be auditable and safe to run as an Accessibility service:
 
 - **No network or screen-reading permissions**: Declares only `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE` so the silent keep-alive service protects Accessibility against OEM memory cleaners. Declares **no** `INTERNET` or notification permissions.
-- **No screen reading**: `accessibility_service_config.xml` sets `android:canRetrieveWindowContent="false"`, so Android only delivers hardware/Bluetooth key events and permits swipe gestures (`dispatchGesture`).
+- **No screen reading**: `accessibility_service_config.xml` sets `android:canRetrieveWindowContent="false"`, so KeyScroll cannot read screen text, views, or window content. It filters hardware/Bluetooth key events, only enables `TouchInteractionController` touch interception on Android 13+ when **Touch-Swipe Bluetooth Ring** and scrolling are both **ON**, and dispatches synthetic scroll/click gestures (`dispatchGesture`).
 - **Local storage only**: Preferences are saved privately on-device via `SharedPreferences`.
 
 ## Requirements
@@ -66,6 +67,7 @@ On Windows PowerShell:
 2. **Allow Unrestricted Battery**: If KeyScroll prompts that battery is restricted, tap **Fix** (or open **App Info** → **Battery**) and choose **Unrestricted** / **No restrictions** so Android does not stop the service in the background.
 3. **Xiaomi / Redmi / POCO (MIUI & HyperOS)**: During setup, tap **Autostart** (or enable **Background autostart** in system app permissions) so Recent Apps cleanup keeps Accessibility alive. The setup prompt disappears automatically once Accessibility is enabled.
 4. **Pin the Quick Settings Tile**: Tap **Add Tile** (Android 13+, hidden automatically once added) or drag **KeyScroll** into your Quick Settings shade for one-tap ON/OFF control. Long-press the tile anytime to open KeyScroll settings.
+5. **Touch-Swipe Bluetooth Ring (Optional, Android 13+)**: Turn on **Touch-Swipe Bluetooth Ring** under **Buttons & Bluetooth** for 1-tap swipe rings like `ATG-SJL`. If KeyScroll shows a **Fix** banner, tap it to re-toggle **KeyScroll Button Scroller** once in Accessibility Settings. To scroll **Up** on a long hold (~1s), tap **Set** on **Scroll Up Button** and hold the ring.
 
 ## Project Structure
 
@@ -79,12 +81,12 @@ app/src/main/
 │   │   └── ScrollerPreferences.kt             # SharedPreferences + StateFlow repository
 │   ├── domain/
 │   │   ├── GestureCalculator.kt               # Safe viewport swipe coordinate math
-│   │   ├── KeyActionResolver.kt               # Key mapping, inversion, and lock/screen guards
+│   │   ├── KeyActionResolver.kt               # Key, external touch-ring, inversion, and lock/screen guards
 │   │   └── KeyEventMapper.kt                  # Maps Android KeyEvent to domain snapshot
 │   ├── model/ScrollModels.kt                  # Presets, config, decisions, and key codes
 │   ├── service/
 │   │   ├── KeepAliveForegroundService.kt      # Silent FGS keeping Accessibility alive across cleaners
-│   │   ├── KeyScrollAccessibilityService.kt   # Intercepts keys and dispatches swipe gestures
+│   │   ├── KeyScrollAccessibilityService.kt   # Intercepts keys/ring motions and dispatches gestures
 │   │   └── ScrollTileService.kt               # Quick Settings 1-tap toggle tile
 │   └── ui/
 │       ├── MainScreen.kt                      # Jetpack Compose UI and @Preview definitions
@@ -94,7 +96,7 @@ app/src/main/
     ├── drawable/                              # Adaptive launcher icons & Quick Settings tile icon
     ├── mipmap-anydpi-v26/                     # Adaptive & monochrome launcher icon definitions
     ├── values/                                # App strings and base theme
-    └── xml/accessibility_service_config.xml   # Minimal Accessibility capabilities config
+    └── xml/accessibility_service_config.xml   # Minimal key-filter and optional touch-bridge config
 ```
 
 ## License
