@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- canRetrieveWindowContent="false" blocks screen reading. Touch-exploration capability and
+     interaction events allow Android 13+ Touch-Swipe Ring interception only when opted in;
+     ExternalTouchBridge clears those flags dynamically whenever Touch-Swipe Ring or scrolling is OFF. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeTouchInteractionStart|typeTouchInteractionEnd"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagRequestFilterKeyEvents"
+    android:accessibilityFlags="flagRequestFilterKeyEvents|flagRequestTouchExplorationMode"
     android:canPerformGestures="true"
     android:canRequestFilterKeyEvents="true"
+    android:canRequestTouchExplorationMode="true"
     android:canRetrieveWindowContent="false"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="50"
