@@ -23,6 +23,14 @@ object AndroidKeyCodes {
     const val KEYCODE_PAGE_DOWN = 93
 }
 
+/** Pure JVM display rotation degrees mirroring Android's `Surface.ROTATION_*` values. */
+object DisplayRotations {
+    const val ROTATION_0 = 0
+    const val ROTATION_90 = 90
+    const val ROTATION_180 = 180
+    const val ROTATION_270 = 270
+}
+
 /** Content scroll direction triggered by a button press. */
 enum class ScrollDirection {
     DOWN,
@@ -74,8 +82,7 @@ data class KeyEventSnapshot(
     val keyCode: Int,
     val action: Int,
     val repeatCount: Int,
-    val isExternalDevice: Boolean,
-    val deviceName: String? = null
+    val isExternalDevice: Boolean
 )
 
 /** Action returned by the key resolver telling the Accessibility service what to do next. */
@@ -87,23 +94,23 @@ sealed class KeyDecision {
     data object ConsumeOnly : KeyDecision()
 
     /** Bind the pressed hardware/Bluetooth key while learning mode is active. */
-    data class CaptureLearningKey(
-        val keyCode: Int,
-        val deviceName: String?,
-        val isExternal: Boolean
-    ) : KeyDecision()
+    data class CaptureLearningKey(val keyCode: Int) : KeyDecision()
 
     /** Let Android handle the key normally (volume changes, lock screen, paused state, etc.). */
     data object PassThrough : KeyDecision()
 }
 
-/** Metadata about the last button captured during key learning, shown in the UI. */
-data class CapturedKeyInfo(
-    val keyCode: Int,
-    val label: String,
-    val deviceName: String?,
-    val isExternal: Boolean
-)
+/** Action returned when a touch-swipe Bluetooth ring touch interaction completes. */
+sealed class ExternalTouchDecision {
+    /** Convert an external touch swipe into a synthetic scroll in [direction]. */
+    data class PerformScroll(val direction: ScrollDirection) : ExternalTouchDecision()
+
+    /** Replay a stationary external tap (e.g., ring double-tap click) as a screen click gesture. */
+    data object ReplayTapClick : ExternalTouchDecision()
+
+    /** Ignore the interaction (paused, locked, or horizontal movement). */
+    data object Ignore : ExternalTouchDecision()
+}
 
 /** Persistent user configuration controlling swipe geometry, key mappings, and active state. */
 data class ScrollConfig(
@@ -115,6 +122,7 @@ data class ScrollConfig(
     val invertButtons: Boolean = false,
     val holdToRepeat: Boolean = false,
     val triggerSource: TriggerSource = TriggerSource.ALL_DEVICES,
+    val interceptExternalTouch: Boolean = false,
     val customDownKeyCode: Int = AndroidKeyCodes.NO_KEY,
     val customUpKeyCode: Int = AndroidKeyCodes.NO_KEY
 )

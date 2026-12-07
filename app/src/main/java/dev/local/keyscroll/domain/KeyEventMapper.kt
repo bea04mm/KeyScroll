@@ -30,8 +30,7 @@ object KeyEventMapper {
             keyCode = event.keyCode,
             action = actionInt,
             repeatCount = event.repeatCount,
-            isExternalDevice = external,
-            deviceName = inputDevice?.name
+            isExternalDevice = external
         )
     }
 
