@@ -31,18 +31,25 @@ object DisplayRotations {
     const val ROTATION_270 = 270
 }
 
-/** Content scroll direction triggered by a button press. */
+/** Content scroll direction triggered by a button press (Down = Next page, Up = Previous page). */
 enum class ScrollDirection {
     DOWN,
     UP
 }
 
-/** Built-in swipe distance and duration presets plus a user-tuned [CUSTOM] mode. */
+/** Orientation of the synthetic swipe gesture dispatched by KeyScroll. */
+enum class ScrollAxis {
+    VERTICAL,
+    HORIZONTAL
+}
+
+/** Built-in swipe distance, duration, and axis presets plus a user-tuned [CUSTOM] mode. */
 enum class ScrollPreset(
     val displayName: String,
     val description: String,
     val distancePercent: Int,
-    val durationMs: Int
+    val durationMs: Int,
+    val axis: ScrollAxis = ScrollAxis.VERTICAL
 ) {
     REELS_SWIPE(
         displayName = "Reels & TikTok",
@@ -55,6 +62,13 @@ enum class ScrollPreset(
         description = "Gentle scroll for books, articles & feeds",
         distancePercent = 34,
         durationMs = 420
+    ),
+    BOOK_PAGES(
+        displayName = "Books & Kindle",
+        description = "Horizontal swipe for smooth page-turn animation",
+        distancePercent = 52,
+        durationMs = 280,
+        axis = ScrollAxis.HORIZONTAL
     ),
     CUSTOM(
         displayName = "Custom",
@@ -116,6 +130,7 @@ sealed class ExternalTouchDecision {
 data class ScrollConfig(
     val isScrollingEnabled: Boolean = true,
     val preset: ScrollPreset = ScrollPreset.REELS_SWIPE,
+    val axis: ScrollAxis = ScrollAxis.VERTICAL,
     val distancePercent: Int = ScrollPreset.REELS_SWIPE.distancePercent,
     val durationMs: Int = ScrollPreset.REELS_SWIPE.durationMs,
     val swipeXPercent: Int = 50,
