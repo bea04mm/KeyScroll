@@ -550,66 +550,21 @@ private fun ScrollStyleCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             listOf(ScrollPreset.REELS_SWIPE, ScrollPreset.READING_SCROLL).forEach { preset ->
-                val selected = config.preset == preset
-                Surface(
+                PresetOptionCard(
+                    preset = preset,
+                    selected = config.preset == preset,
                     onClick = { onSelectPreset(preset) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    },
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        }
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = preset.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = preset.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                }
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
+
+        PresetOptionCard(
+            preset = ScrollPreset.BOOK_PAGES,
+            selected = config.preset == ScrollPreset.BOOK_PAGES,
+            onClick = { onSelectPreset(ScrollPreset.BOOK_PAGES) },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -660,6 +615,72 @@ private fun ScrollStyleCard(
 }
 
 @Composable
+private fun PresetOptionCard(
+    preset: ScrollPreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = preset.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                text = preset.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}
+
+@Composable
 private fun ButtonsAndBluetoothCard(
     config: ScrollConfig,
     isServiceActive: Boolean,
@@ -691,7 +712,7 @@ private fun ButtonsAndBluetoothCard(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             SwitchRow(
                 title = "Touch-Swipe Bluetooth Ring",
-                subtitle = "Intercepts 1-tap swipes from rings like ATG-SJL at Reading & Reels speeds while keeping clicks intact",
+                subtitle = "Intercepts 1-tap swipes from rings like ATG-SJL using your selected Scroll Style while keeping clicks intact",
                 checked = config.interceptExternalTouch,
                 onCheckedChange = onInterceptExternalTouchChange
             )
