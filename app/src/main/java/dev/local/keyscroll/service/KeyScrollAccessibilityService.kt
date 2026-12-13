@@ -261,7 +261,7 @@ class KeyScrollAccessibilityService : AccessibilityService() {
                 config = config
             )
 
-            if (abs(spec.endY - spec.startY) < 1f) {
+            if (abs(spec.endX - spec.startX) < 1f && abs(spec.endY - spec.startY) < 1f) {
                 return
             }
 
@@ -372,7 +372,7 @@ class KeyScrollAccessibilityService : AccessibilityService() {
     /**
      * Dynamically toggles TouchInteractionController only when Touch-Swipe Ring mode is active
      * and scrolling is ON, delegating phone finger touches while converting external ring swipes
-     * into Reading/Reels swipes and replaying stationary ring taps as screen clicks.
+     * into the active Scroll Style gesture and replaying stationary ring taps as screen clicks.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private inner class ExternalTouchBridge {

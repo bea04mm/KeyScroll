@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import dev.local.keyscroll.model.AndroidKeyCodes
 import dev.local.keyscroll.model.LearningTarget
+import dev.local.keyscroll.model.ScrollAxis
 import dev.local.keyscroll.model.ScrollConfig
 import dev.local.keyscroll.model.ScrollPreset
 import dev.local.keyscroll.model.TriggerSource
@@ -21,6 +22,7 @@ object ScrollerRepository {
 
     private const val KEY_SCROLLING_ENABLED = "scrolling_enabled"
     private const val KEY_PRESET = "preset"
+    private const val KEY_SCROLL_AXIS = "scroll_axis"
     private const val KEY_DISTANCE_PERCENT = "distance_percent"
     private const val KEY_DURATION_MS = "duration_ms"
     private const val KEY_INVERT_BUTTONS = "invert_buttons"
@@ -85,6 +87,7 @@ object ScrollerRepository {
         updateConfig(context) { current ->
             current.copy(
                 preset = preset,
+                axis = preset.axis,
                 distancePercent = preset.distancePercent,
                 durationMs = preset.durationMs
             )
@@ -157,6 +160,9 @@ object ScrollerRepository {
         val preset = ScrollPreset.entries.firstOrNull { it.name == presetName }
             ?: ScrollPreset.REELS_SWIPE
 
+        val axisName = shared.getString(KEY_SCROLL_AXIS, preset.axis.name)
+        val axis = ScrollAxis.entries.firstOrNull { it.name == axisName } ?: preset.axis
+
         val sourceName = shared.getString(KEY_TRIGGER_SOURCE, TriggerSource.ALL_DEVICES.name)
         val source = TriggerSource.entries.firstOrNull { it.name == sourceName }
             ?: TriggerSource.ALL_DEVICES
@@ -164,6 +170,7 @@ object ScrollerRepository {
         return ScrollConfig(
             isScrollingEnabled = shared.getBoolean(KEY_SCROLLING_ENABLED, true),
             preset = preset,
+            axis = axis,
             distancePercent = shared.getInt(KEY_DISTANCE_PERCENT, preset.distancePercent),
             durationMs = shared.getInt(KEY_DURATION_MS, preset.durationMs),
             invertButtons = shared.getBoolean(KEY_INVERT_BUTTONS, false),
@@ -179,6 +186,7 @@ object ScrollerRepository {
         shared.edit {
             putBoolean(KEY_SCROLLING_ENABLED, config.isScrollingEnabled)
             putString(KEY_PRESET, config.preset.name)
+            putString(KEY_SCROLL_AXIS, config.axis.name)
             putInt(KEY_DISTANCE_PERCENT, config.distancePercent)
             putInt(KEY_DURATION_MS, config.durationMs)
             putBoolean(KEY_INVERT_BUTTONS, config.invertButtons)

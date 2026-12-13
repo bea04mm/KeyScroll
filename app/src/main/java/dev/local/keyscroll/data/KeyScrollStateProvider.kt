@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.core.net.toUri
 import dev.local.keyscroll.model.AndroidKeyCodes
 import dev.local.keyscroll.model.LearningTarget
+import dev.local.keyscroll.model.ScrollAxis
 import dev.local.keyscroll.model.ScrollConfig
 import dev.local.keyscroll.model.ScrollPreset
 import dev.local.keyscroll.model.TriggerSource
@@ -168,6 +169,7 @@ class KeyScrollStateProvider : ContentProvider() {
         return Bundle().apply {
             putBoolean(KEY_SCROLLING_ENABLED, cfg.isScrollingEnabled)
             putString(KEY_PRESET, cfg.preset.name)
+            putString(KEY_SCROLL_AXIS, cfg.axis.name)
             putInt(KEY_DISTANCE_PERCENT, cfg.distancePercent)
             putInt(KEY_DURATION_MS, cfg.durationMs)
             putBoolean(KEY_INVERT_BUTTONS, cfg.invertButtons)
@@ -231,6 +233,7 @@ class KeyScrollStateProvider : ContentProvider() {
 
         private const val KEY_SCROLLING_ENABLED = "scrolling_enabled"
         private const val KEY_PRESET = "preset"
+        private const val KEY_SCROLL_AXIS = "scroll_axis"
         private const val KEY_DISTANCE_PERCENT = "distance_percent"
         private const val KEY_DURATION_MS = "duration_ms"
         private const val KEY_INVERT_BUTTONS = "invert_buttons"
@@ -272,6 +275,9 @@ class KeyScrollStateProvider : ContentProvider() {
             val preset = ScrollPreset.entries.firstOrNull { it.name == presetName }
                 ?: ScrollPreset.REELS_SWIPE
 
+            val axisName = bundle.getString(KEY_SCROLL_AXIS, preset.axis.name)
+            val axis = ScrollAxis.entries.firstOrNull { it.name == axisName } ?: preset.axis
+
             val sourceName = bundle.getString(KEY_TRIGGER_SOURCE, TriggerSource.ALL_DEVICES.name)
             val source = TriggerSource.entries.firstOrNull { it.name == sourceName }
                 ?: TriggerSource.ALL_DEVICES
@@ -283,6 +289,7 @@ class KeyScrollStateProvider : ContentProvider() {
             val config = ScrollConfig(
                 isScrollingEnabled = bundle.getBoolean(KEY_SCROLLING_ENABLED, true),
                 preset = preset,
+                axis = axis,
                 distancePercent = bundle.getInt(KEY_DISTANCE_PERCENT, preset.distancePercent),
                 durationMs = bundle.getInt(KEY_DURATION_MS, preset.durationMs),
                 invertButtons = bundle.getBoolean(KEY_INVERT_BUTTONS, false),
