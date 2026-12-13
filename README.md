@@ -4,14 +4,15 @@ A lightweight, offline Android app built with **Kotlin** and **Jetpack Compose**
 
 ## Features
 
-- **Two Scroll Presets**:
+- **Three Scroll Presets**:
   - **Reels & TikTok**: Fast vertical swipe (`50%` distance, `220 ms`) for short-form video feeds.
-  - **Reading & Feeds**: Gentler scroll (`34%` distance, `420 ms`) for books, articles, and browsers.
+  - **Reading & Feeds**: Gentler vertical scroll (`34%` distance, `420 ms`) for articles, feeds, and continuous reading.
+  - **Books & Kindle**: Horizontal page-turn swipe (`52%` width, `280 ms`, keeping clear of Android edge-back zones) so both Bluetooth rings/remotes and volume buttons turn pages with Kindle's smooth page-turn animation (disable Kindle's built-in volume-button page turn when using KeyScroll).
 - **Fine-Tuning Options**: Adjust scroll distance (`15%–74%`), swipe duration (`120–850 ms`), swap up/down direction, or enable hold-to-repeat.
 - **Volume Buttons & Bluetooth Remotes**:
   - Works with your phone's volume keys (can be turned off when you only want an external Bluetooth remote to scroll).
   - Supports standard Bluetooth remote/media keys (`Volume Up/Down`, `Page Up/Down`, `Media Next/Previous`, and external `D-Pad`).
-  - **Touch-Swipe Bluetooth Ring (Android 13+)**: Optional toggle to intercept 1-tap touch swipes from Bluetooth rings (such as `ATG-SJL`) so they scroll **Down** at your **Reels** or **Reading** speed while preserving stationary clicks (such as double-tap). Pair with **Scroll Up Button** (hold the ring ~1s while learning) to map long holds to **Scroll Up** without affecting your phone's physical Volume buttons.
+  - **Touch-Swipe Bluetooth Ring (Android 13+)**: Optional toggle to intercept 1-tap touch swipes from Bluetooth rings (such as `ATG-SJL`) across portrait and landscape orientations using your selected Scroll Style (**Reels & TikTok**, **Reading & Feeds**, or **Books & Kindle**) while preserving stationary clicks (such as double-tap). Pair with **Scroll Up Button** (hold the ring ~1s while learning) to map long holds to **Scroll Up / Previous Page** without affecting your phone's physical Volume buttons.
   - **Custom Button Mapper**: Tap **Set** for **Scroll Up Button** (or **Scroll Down Button** for button-only clickers/shutters) and press a button on your paired Bluetooth remote to bind it for external devices only.
 - **1-Tap Quick Settings Toggle & Background Stability**:
   - Includes a Quick Settings tile (`KeyScroll`) to pause or resume scrolling from anywhere (long-press the tile to open KeyScroll settings; **Add Tile** hides automatically once pinned).
@@ -80,7 +81,7 @@ app/src/main/
 │   │   ├── KeyScrollStateProvider.kt          # Cross-process IPC bridge keeping UI isolated
 │   │   └── ScrollerPreferences.kt             # SharedPreferences + StateFlow repository
 │   ├── domain/
-│   │   ├── GestureCalculator.kt               # Safe viewport swipe coordinate math
+│   │   ├── GestureCalculator.kt               # Safe vertical & horizontal swipe coordinate math
 │   │   ├── KeyActionResolver.kt               # Key, external touch-ring, inversion, and lock/screen guards
 │   │   └── KeyEventMapper.kt                  # Maps Android KeyEvent to domain snapshot
 │   ├── model/ScrollModels.kt                  # Presets, config, decisions, and key codes
