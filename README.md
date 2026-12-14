@@ -15,7 +15,7 @@ A lightweight, offline Android app built with **Kotlin** and **Jetpack Compose**
   - **Touch-Swipe Bluetooth Ring (Android 13+)**: Optional toggle to intercept 1-tap touch swipes from Bluetooth rings (such as `ATG-SJL`) across portrait and landscape orientations using your selected Scroll Style (**Reels & TikTok**, **Reading & Feeds**, or **Books & Kindle**) while preserving stationary clicks (such as double-tap). Pair with **Scroll Up Button** (hold the ring ~1s while learning) to map long holds to **Scroll Up / Previous Page** without affecting your phone's physical Volume buttons.
   - **Custom Button Mapper**: Tap **Set** for **Scroll Up Button** (or **Scroll Down Button** for button-only clickers/shutters) and press a button on your paired Bluetooth remote to bind it for external devices only.
 - **1-Tap Quick Settings Toggle & Background Stability**:
-  - Includes a Quick Settings tile (`KeyScroll`) to pause or resume scrolling from anywhere (long-press the tile to open KeyScroll settings; **Add Tile** hides automatically once pinned).
+  - Includes a Quick Settings tile (`KeyScroll`) to pause or resume scrolling in one tap, or **long-press the tile** to open a floating **Scroll Style** pop-up right over your current app (switch between **Reels & TikTok**, **Reading & Feeds**, and **Books & Kindle** and toggle **Phone Volume Buttons** without leaving what you're reading or watching; **Add Tile** hides automatically once pinned).
   - Isolates `MainActivity` in `:ui` with `excludeFromRecents="true"`, syncs via `KeyScrollStateProvider`, and runs a silent keep-alive foreground service (`KeepAliveForegroundService`) while Accessibility is connected so clearing Recent Apps does not stop the service or Quick Settings tile.
   - Automatically passes volume presses through normally when paused, on the lock screen, or while the screen is off.
 
@@ -67,7 +67,7 @@ On Windows PowerShell:
    - *Manual APK sideload fallback*: Installing over USB debugging / Android Studio avoids Android 13+'s **Restricted setting** block; if you ever install an APK directly on-device and Android blocks the toggle, open **App Info** → **⋮** menu → **Allow restricted settings** first.
 2. **Allow Unrestricted Battery**: If KeyScroll prompts that battery is restricted, tap **Fix** (or open **App Info** → **Battery**) and choose **Unrestricted** / **No restrictions** so Android does not stop the service in the background.
 3. **Xiaomi / Redmi / POCO (MIUI & HyperOS)**: During setup, tap **Autostart** (or enable **Background autostart** in system app permissions) so Recent Apps cleanup keeps Accessibility alive. The setup prompt disappears automatically once Accessibility is enabled.
-4. **Pin the Quick Settings Tile**: Tap **Add Tile** (Android 13+, hidden automatically once added) or drag **KeyScroll** into your Quick Settings shade for one-tap ON/OFF control. Long-press the tile anytime to open KeyScroll settings.
+4. **Pin the Quick Settings Tile**: Tap **Add Tile** (Android 13+, hidden automatically once added) or drag **KeyScroll** into your Quick Settings shade for one-tap ON/OFF control. Long-press the tile anytime to open the floating **Scroll Style** pop-up (with a shortcut to open the full app).
 5. **Touch-Swipe Bluetooth Ring (Optional, Android 13+)**: Turn on **Touch-Swipe Bluetooth Ring** under **Buttons & Bluetooth** for 1-tap swipe rings like `ATG-SJL`. If KeyScroll shows a **Fix** banner, tap it to re-toggle **KeyScroll Button Scroller** once in Accessibility Settings. To scroll **Up** on a long hold (~1s), tap **Set** on **Scroll Up Button** and hold the ring.
 
 ## Project Structure
@@ -77,6 +77,7 @@ app/src/main/
 ├── AndroidManifest.xml
 ├── java/dev/local/keyscroll/
 │   ├── MainActivity.kt                        # UI entry point (:ui), settings shortcuts & key learning
+│   ├── QuickStylePickerActivity.kt            # Floating Quick Settings long-press Scroll Style pop-up
 │   ├── data/
 │   │   ├── KeyScrollStateProvider.kt          # Cross-process IPC bridge keeping UI isolated
 │   │   └── ScrollerPreferences.kt             # SharedPreferences + StateFlow repository
